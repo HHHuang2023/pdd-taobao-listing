@@ -56,7 +56,10 @@ async function pickFolder() {
 function showReport(report) {
   const {issues, title, listing, files} = report;
   const failures = files.filter(file => file.error);
-  status(failures.length ? '已保存资料包，' + failures.length + ' 个素材待重试。' : '已保存商品资料包。', 'success');
+  const missingMain = !listing.counts['主图'];
+  const message = failures.length ? '已保存资料包，' + failures.length + ' 个素材待重试。' :
+    missingMain ? '已保存可读取的资料，主图待补。' : '已保存商品资料包。';
+  status(message, 'success');
   $('result-title').textContent = title;
   $('result-path').textContent = directory.name + ' / ' + listing.folder;
   $('counts').replaceChildren(...Object.entries(listing.counts).map(([name, count]) => {
@@ -71,7 +74,7 @@ function showReport(report) {
     return li;
   }));
   $('issues').hidden = !issues.length && !errors.length;
-  $('issues').open = Boolean(failures.length);
+  $('issues').open = Boolean(failures.length || missingMain);
   $('result').hidden = false;
 }
 

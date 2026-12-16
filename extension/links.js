@@ -4,6 +4,11 @@ const matches = (host, suffixes) => suffixes.some(suffix => host === suffix || h
 const allowed = (url, suffixes) => url.protocol === 'https:' && !url.username && !url.password &&
   !url.port && matches(url.hostname, suffixes);
 
+export function isGenericProductTitle(title) {
+  const text = String(title ?? '').trim().replace(/\s+/gu, '');
+  return /^(?:拼多多(?:商城|购物|官网|官方网站)?|pinduoduo|商品详情|首页|安全验证|登录)(?:[-—_|·]?(?:拼多多(?:商城)?|pinduoduo))?$/iu.test(text);
+}
+
 export function productLink(input) {
   const source = String(input ?? '').replaceAll('\\&', '&').replaceAll('&amp;', '&');
   for (const match of source.matchAll(/https?:\/\/[^\s<>"）】\])，。]+/ig)) {
@@ -32,6 +37,7 @@ export function mediaUrl(value, base) {
   try {
     const url = new URL(value, base);
     if (!allowed(url, mediaSuffixes)) return '';
+    if (/(?:^|\/)(?:share[_-]?logo|pdd[_-]?logo|pinduoduo[_-]?logo)(?:[._/-]|$)/i.test(url.pathname)) return '';
     url.hash = '';
     return url.href;
   } catch {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { productLink, mediaUrl } from '../extension/links.js';
 import { normalizeProduct } from '../extension/product.js';
-import { readPage } from '../extension/page.js';
+import { readLiveState, readPage } from '../extension/page.js';
 import { scarfTemplate, workbook } from '../extension/excel.js';
 import { readZip } from '../extension/zip.js';
 import { attributeDocument, safeName, saveBundle } from '../extension/save.js';
@@ -32,6 +32,7 @@ const data = {
   },
 };
 const page = {pages: ['window.rawData = ' + JSON.stringify(data) + '; window.other = true;']};
+const shareLogo = 'https://funimg.pddpic.com/base/share_logo.jpg';
 
 test('share links retain fetch parameters and produce a clean export URL', () => {
   const input = '【分享】[' + url + '\\&private_share=demo]';
@@ -40,6 +41,7 @@ test('share links retain fetch parameters and produce a clean export URL', () =>
   assert.equal(productLink('https://p.pinduoduo.com/A87yxv').id, '');
   assert.throws(() => productLink('https://mobile.yangkeduo.com.evil.invalid/goods2.html?goods_id=999999999999'));
   assert.equal(mediaUrl('https://evil.invalid/goods.jpg', url), '');
+  assert.equal(mediaUrl(shareLogo + '?size=640', url), '');
   assert.equal(safeName('CON'), '_CON');
   assert.equal(safeName('披肩:/'), '披肩');
 });
@@ -69,6 +71,62 @@ test('inert documents expose inline scripts without a document.scripts collectio
     assert.equal(normalizeProduct(captured, link, 'background').title, data.store.initDataObj.goods.goods_name);
   } finally {
     globalThis.document = previous;
+  }
+});
+
+test('the marketplace share shell cannot generate a product or pollute real product media', () => {
+  const shell = {
+    metaTitle: '拼多多商城',
+    pageTitle: '拼多多',
+    shareImage: shareLogo,
+    shareDescription: '拼多多商城介绍',
+    images: [shareLogo],
+    pages: [],
+  };
+  assert.throws(() => normalizeProduct(shell, link, 'current-tab'), /没有读到实际商品资料/);
+  const product = normalizeProduct({...shell, title: '白色针织披肩', images: [shareLogo, cdn + 'real.jpg']},
+    link, 'current-tab');
+  assert.equal(product.title, '白色针织披肩');
+  assert.equal(product.description, '');
+  assert.deepEqual(product.mainImages, [cdn + 'real.jpg']);
+});
+
+test('the active product component supplies the gallery, detail pictures, video and SKU after hydration', () => {
+  const expected = {
+    goodsID: link.id,
+    goodsName: '白色针织披肩',
+    gallery: [
+      {type: 1, url: cdn + 'first.jpg'},
+      {type: '2', url: cdn + 'detail.jpg'},
+      {type: 6, url: cdn + 'cover.mp4'},
+      {type: 8, url: cdn + 'live.mp4'},
+      {type: 9, url: cdn + 'poster.jpg', video_url: cdn + 'detail.mp4'},
+      {type: 13, url: cdn + 'portrait.jpg'},
+    ],
+    skus: [{skuID: '1234', specs: [{key: '颜色', value: '白色'}]}],
+  };
+  const fixture = {
+    '__reactFiber$test': {
+      return: {memoizedProps: {goods: expected}},
+    },
+  };
+  const oldWindow = globalThis.window;
+  const oldDocument = globalThis.document;
+  globalThis.window = {rawData: {store: {initDataObj: {needLogin: true}}}};
+  globalThis.document = {querySelectorAll: selector => selector.includes('.tLYIg_Ju') ? [fixture] : []};
+  try {
+    const product = normalizeProduct({pages: readLiveState(link.id), metaTitle: '拼多多商城',
+      shareImage: shareLogo}, link, 'current-tab');
+    assert.equal(product.title, expected.goodsName);
+    assert.deepEqual(product.mainImages, [cdn + 'first.jpg', cdn + 'portrait.jpg']);
+    assert.deepEqual(product.detailImages, [cdn + 'detail.jpg']);
+    assert.deepEqual(product.videos, [cdn + 'cover.mp4', cdn + 'detail.mp4']);
+    assert.equal(product.skus[0].properties.颜色, '白色');
+    assert.throws(() => normalizeProduct({pages: readLiveState('888888888888'), metaTitle: '拼多多商城'},
+      link, 'current-tab'), /要求登录/);
+  } finally {
+    globalThis.window = oldWindow;
+    globalThis.document = oldDocument;
   }
 });
 
@@ -145,6 +203,9 @@ test('save writes the folder and workbook, then retries only failed downloads', 
   };
   const expectedAttributes = [{名称: '品牌', 值: '无品牌'}, {名称: '材质', 值: '混纺'}];
   const dir = new MemoryDirectory('Export');
+  const stale = await dir.getDirectoryHandle(product.id + '_拼多多商城', {create: true});
+  const staleReport = await stale.getFileHandle('商品资料.json', {create: true});
+  staleReport.data = new Blob([JSON.stringify({id: product.id, title: '拼多多商城', mainImages: [shareLogo]})]);
   const requested = [];
   const originalFetch = globalThis.fetch;
   const locks = globalThis.navigator.locks;
@@ -160,6 +221,8 @@ test('save writes the folder and workbook, then retries only failed downloads', 
   try {
     const exportProduct = () => saveBundle(dir, product, scarfTemplate, scarfTemplate.category, () => {});
     const first = await exportProduct();
+    assert.notEqual(first.listing.folder, stale.name);
+    assert.equal(JSON.parse(await staleReport.data.text()).mainImages[0], shareLogo);
     assert.equal(first.listing.counts['主图'], 2);
     assert.equal(first.listing.counts['视频'], 1);
     assert.equal(first.listing.counts['详情图'], 0);

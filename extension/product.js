@@ -1,4 +1,4 @@
-import { mediaKey, mediaUrl, productLink } from './links.js';
+import { isGenericProductTitle, mediaKey, mediaUrl, productLink } from './links.js';
 import { readLiveState, readPage } from './page.js';
 
 const value = (object, ...keys) => keys.map(key => object?.[key])
@@ -9,7 +9,7 @@ const unique = items => [...new Set(items.filter(Boolean))];
 const aliases = {
   id: ['goodsID', 'goodsId', 'goods_id', 'productID', 'productId'],
   title: ['goodsName', 'goods_name', 'goodsTitle', 'goods_title', 'name', 'title'],
-  main: ['topGallery', 'top_gallery', 'banner', 'gallery', 'goodsGallery', 'goods_gallery', 'goodsImageList', 'image'],
+  main: ['topGallery', 'top_gallery', 'goodsGallery', 'goods_gallery', 'goodsImageList', 'image'],
   detail: ['detailGallery', 'detail_gallery', 'goodsDetails', 'descImages', 'detailImages', 'detail_images'],
   sku: ['skus', 'sku', 'goodsSkus', 'goods_skus', 'skuList', 'sku_list'],
   attributes: ['goodsProperty', 'goods_property', 'goodsPropertyList', 'goods_property_list',
@@ -68,7 +68,7 @@ function productStates(roots, id) {
     if ((!nodeId || nodeId === id) && str(value(node, ...aliases.title)) &&
         (nodeId === id || schemaProduct || hasNamedProduct)) {
       const score = (nodeId === id ? 10 : 0) + (hasNamedProduct ? 4 : 0) +
-        Number(Boolean(value(node, ...aliases.main))) + Number(Boolean(value(node, ...aliases.detail))) +
+        Number(Boolean(value(node, ...aliases.main, 'gallery'))) + Number(Boolean(value(node, ...aliases.detail))) +
         Number(Boolean(value(node, ...aliases.sku) || value(parent, ...aliases.sku)));
       found.push({node, parent, score});
     }
@@ -158,7 +158,7 @@ function normalizeSkus(input, base) {
 }
 
 const usableTitle = title => title && title.length <= 250 &&
-  !/^(拼多多|pinduoduo|商品详情|首页|安全验证|登录)([-\s]*拼多多)?$/i.test(title) &&
+  !isGenericProductTitle(title) &&
   !/页面不存在|商品已下架|^登录后|^在App打开/.test(title);
 
 export function normalizeProduct(page, link, method) {
@@ -167,42 +167,55 @@ export function normalizeProduct(page, link, method) {
   const goods = states.map(({node}) => node);
   const best = goods[0];
   const fromGoods = (...keys) => goods.flatMap(node => list(value(node, ...keys)));
-  const title = [str(value(best, ...aliases.title)), str(page.title), str(page.pageTitle)]
+  const metaTitle = str(page.metaTitle);
+  const title = [...goods.map(node => str(value(node, ...aliases.title))), str(page.title), metaTitle, str(page.pageTitle)]
     .find(usableTitle);
   const restricted = needsLogin || /安全验证|访问受限|登录后查看|登录查看|滑块验证|验证码|verify/i
     .test((page.status ?? '') + ' ' + (page.pageTitle ?? ''));
-  if (!title || (!best && restricted && !page.images?.some(Boolean))) {
+  function noProduct() {
     const error = restricted ? '拼多多要求登录或验证，请在已有商品页完成操作后重试。' :
-      '页面未提供可识别的商品资料。若页面能显示商品，请用「采集当前商品页」，并先滚动到商品详情。';
-    throw new Error(method === 'background' ? '后台读取未取得商品。' + error : error);
+      '没有读到实际商品资料。请等商品标题和轮播图出现，再用「采集当前商品页」。';
+    return new Error(method === 'background' ? '后台读取未取得商品。' + error : error);
   }
+  if (!title) throw noProduct();
 
-  const mainCandidates = fromGoods(...aliases.main);
+  const rawGallery = fromGoods('gallery');
+  const galleryOf = (...types) => rawGallery.filter(entry => types.includes(str(entry?.type)));
+  const mainCandidates = [...fromGoods(...aliases.main), ...galleryOf('', '1', '13'),
+    ...goods.flatMap(node => Array.isArray(node.banner) ? node.banner : [])];
   const embeddedVideo = mainCandidates.flatMap(item => {
     if (!item || typeof item !== 'object') return [];
     return [value(item, 'videoUrl', 'video_url', 'playUrl', 'play_url'), item.video,
       ...(/video|mp4|m3u8/i.test(str(value(item, 'type', 'url'))) ? [item] : [])];
   }).filter(Boolean);
   const videos = assets([...fromGoods('video', 'videos', 'videoUrl', 'video_url', 'videoGallery',
-    'video_gallery', 'goodsVideo', 'goods_video'), ...embeddedVideo, ...(page.videos ?? [])], link.canonical, true);
+    'video_gallery', 'goodsVideo', 'goods_video'), ...fromGoods('descVideoGallery', 'desc_video_gallery'),
+    ...galleryOf('6', '9'), ...embeddedVideo, ...(page.videos ?? [])], link.canonical, true);
   const videoKeys = new Set(videos.map(mediaKey));
-  const mainImages = assets([...mainCandidates, ...fromGoods('hdThumbUrl', 'hd_thumb_url', 'thumbUrl', 'thumb_url'),
-    ...(page.images ?? [])], link.canonical).filter(url => !videoKeys.has(mediaKey(url)));
-  const detailImages = assets([...fromGoods(...aliases.detail), ...(page.details ?? [])], link.canonical);
+  const photos = items => assets(items, link.canonical).filter(url => !videoKeys.has(mediaKey(url)));
+  const mainImages = photos(mainCandidates);
+  if (!mainImages.length) {
+    mainImages.push(...photos([...fromGoods('hdThumbUrl', 'hd_thumb_url', 'thumbUrl', 'thumb_url'),
+      ...(page.images ?? [])]));
+  }
+  if (!mainImages.length && title === metaTitle) mainImages.push(...photos([page.shareImage]));
+  const detailImages = photos([...fromGoods(...aliases.detail), ...galleryOf('2'), ...(page.details ?? [])]);
   const skuCandidates = states.flatMap(({node, parent}) =>
     [...list(value(node, ...aliases.sku)), ...list(value(parent, ...aliases.sku))]);
   const skus = normalizeSkus(skuCandidates, link.canonical);
-  const description = str(value(best, 'goodsDesc', 'goods_desc', 'description', 'desc')) || str(page.description);
+  const description = str(value(best, 'goodsDesc', 'goods_desc', 'description', 'desc')) ||
+    str(page.description) || (title === metaTitle ? str(page.shareDescription) : '');
   const attributes = productAttributes(states, page);
-  if (!best && !mainImages.length && !detailImages.length && !videos.length && !description) {
-    throw new Error('页面只显示了标题，暂无可导出的商品资料。请等待加载完成后再试。');
+  if (!mainImages.length && !detailImages.length && !videos.length && !skus.length &&
+      !attributes.length && !(best && description)) {
+    throw noProduct();
   }
 
   const product = {
     id: link.id, source: link.canonical, title, description,
     method, collectedAt: new Date().toISOString(),
     shop: str(value(best, 'mallName', 'mall_name', 'shopName', 'shop_name')),
-    sourcePrice: str(value(best, 'minGroupPrice', 'min_group_price', 'price')),
+    sourcePrice: str(value(best, 'minGroupPrice', 'min_group_price', 'minOnSaleGroupPrice', 'price')),
     priceNote: '源站价格保留原始数值和单位，部分字段可能以分计。',
     attributes, skus, mainImages, detailImages, videos,
     portraitImages: assets(fromGoods('portraitImages', 'portrait_images', 'gallery3x4'), link.canonical),
@@ -238,7 +251,7 @@ async function fromActive({tabId, link}) {
   const [html] = await chrome.scripting.executeScript({target: {tabId}, func: readPage});
   const page = html?.result;
   if (!page || productLink(page.href).id !== link.id) throw new Error('采集时当前商品页发生切换，请重试。');
-  const [state] = await chrome.scripting.executeScript({target: {tabId}, world: 'MAIN', func: readLiveState});
+  const [state] = await chrome.scripting.executeScript({target: {tabId}, world: 'MAIN', func: readLiveState, args: [link.id]});
   const product = normalizeProduct({...page, pages: [...page.pages, ...(state?.result ?? [])]}, link, 'current-tab');
   const latest = await chrome.tabs.get(tabId);
   if (productLink(latest.url).id !== link.id) throw new Error('采集时当前商品页发生切换，请重试。');

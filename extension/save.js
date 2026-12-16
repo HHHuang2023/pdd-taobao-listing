@@ -1,4 +1,4 @@
-import { mediaKey, mediaUrl } from './links.js';
+import { isGenericProductTitle, mediaKey, mediaUrl } from './links.js';
 import { workbook } from './excel.js';
 
 const groups = ['主图', '3比4主图', '白底图', '详情图', '销售属性图', 'SKU搜索主图', '视频'];
@@ -89,7 +89,8 @@ async function getProductDir(root, product) {
   const name = prefix + safeName(product.title, 44);
   const matches = [];
   for await (const entry of root.values()) {
-    if (entry.kind === 'directory' && entry.name.startsWith(prefix)) matches.push(entry);
+    if (entry.kind === 'directory' && entry.name.startsWith(prefix) &&
+        !isGenericProductTitle(entry.name.slice(prefix.length))) matches.push(entry);
   }
   return matches.find(entry => entry.name === name) || matches.sort((a, b) => a.name.localeCompare(b.name))[0] ||
     root.getDirectoryHandle(name, {create: true});
