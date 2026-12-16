@@ -89,6 +89,7 @@ function columnValue(header, product, sku, category) {
     类目: category,
     宝贝标题: product.title,
     商品标题: product.title,
+    导购标题: product.guideTitle,
     商品属性: product.attributes.map(([name, value]) => name + '：' + value).join('；'),
     SKU参数: Object.entries(sku.properties ?? {}).map(([name, value]) => name + '：' + value).join('；') || sku.name,
     商品详情: product.description,

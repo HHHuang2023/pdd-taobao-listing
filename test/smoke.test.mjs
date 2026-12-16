@@ -90,8 +90,9 @@ test('attributes combine product and page parameter rows without duplicating nam
     {名称: '风格', 值: '简约'},
     {名称: '产地', 值: '浙江'},
   ]);
-  assert.deepEqual(attributeDocument({...product, attributes: []}), {
-    商品编号: product.id, 宝贝标题: product.title, 商品属性: [], 采集状态: '未识别到商品属性',
+  assert.deepEqual(attributeDocument({...product, guideTitle: product.title, attributes: [['品牌', '无品牌']]}), {
+    商品编号: product.id, 宝贝标题: product.title, 导购标题: product.title,
+    商品属性: [{名称: '品牌', 值: '无品牌'}], 采集状态: '未识别到其他商品属性',
   });
 });
 
@@ -136,7 +137,13 @@ class MemoryDirectory {
 }
 
 test('save writes the folder and workbook, then retries only failed downloads', async () => {
-  const product = normalizeProduct(page, link, 'current-tab');
+  const expectedGuide = '披肩'.repeat(14) + '🧣秋';
+  const product = {
+    ...normalizeProduct(page, link, 'current-tab'),
+    title: expectedGuide + '冬季款',
+    attributes: [['品牌', '来源品牌'], ['品牌名称', '品牌别名'], ['材质', '混纺']],
+  };
+  const expectedAttributes = [{名称: '品牌', 值: '无品牌'}, {名称: '材质', 值: '混纺'}];
   const dir = new MemoryDirectory('Export');
   const requested = [];
   const originalFetch = globalThis.fetch;
@@ -160,7 +167,15 @@ test('save writes the folder and workbook, then retries only failed downloads', 
     const spreadsheet = await saved.getFileHandle(first.listing.excel);
     const attributes = await saved.getFileHandle(first.listing.attributes);
     assert.equal(first.listing.attributes, '商品属性.json');
-    assert.deepEqual(JSON.parse(await attributes.data.text()).商品属性, [{名称: '材质', 值: '混纺'}]);
+    const attributeJson = JSON.parse(await attributes.data.text());
+    assert.deepEqual(attributeJson.商品属性, expectedAttributes);
+    assert.equal(attributeJson.导购标题, expectedGuide);
+    assert.equal(attributeJson.宝贝标题, product.title);
+    assert.equal(first.guideTitle, expectedGuide);
+    assert.deepEqual(first.attributes, [['品牌', '无品牌'], ['材质', '混纺']]);
+    const worksheet = await (await readZip(spreadsheet.data)).get('xl/worksheets/sheet1.xml')();
+    assert.match(worksheet, new RegExp('r="D2"[^>]*><is><t [^>]*>' + expectedGuide + '</'));
+    assert.match(worksheet, /品牌：无品牌；材质：混纺/);
     spreadsheet.data = new Blob(['user edition']);
     const reportFile = await saved.getFileHandle('商品资料.json');
     const freshFile = reportFile.getFile.bind(reportFile);
@@ -190,12 +205,13 @@ test('save writes the folder and workbook, then retries only failed downloads', 
       Object.defineProperty(response, 'url', {value: target});
       return response;
     };
-    const second = await saveBundle(dir, {...product, attributes: []}, scarfTemplate, scarfTemplate.category, () => {});
+    const second = await saveBundle(dir, {...product, attributes: [['品牌', '来源品牌']]},
+      scarfTemplate, scarfTemplate.category, () => {});
     assert.deepEqual(requested, [cdn + 'detail.jpg']);
     assert.equal(second.listing.counts['详情图'], 1);
     assert.equal(second.listing.reused, 5);
     assert.equal(await spreadsheet.data.text(), 'user edition');
-    assert.deepEqual(JSON.parse(await attributes.data.text()).商品属性, [{名称: '材质', 值: '混纺'}]);
+    assert.deepEqual(JSON.parse(await attributes.data.text()).商品属性, expectedAttributes);
     assert.equal(fileReads, 2);
     assert.equal(writeAttempts, 3);
     assert.equal(JSON.parse(await reportFile.data.text()).listing.counts['详情图'], 1);

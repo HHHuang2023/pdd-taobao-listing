@@ -8,6 +8,8 @@ const extensions = {
   'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-m4v': 'm4v',
 };
 const mediaLimit = 250 * 1024 * 1024;
+const titleSegments = new Intl.Segmenter('zh-CN', {granularity: 'grapheme'});
+const brandName = /^(?:品牌(?:名称|名)?|商品品牌|brand)$/iu;
 
 export function isFileStateError(error) {
   return ['InvalidStateError', 'NotReadableError', 'NoModificationAllowedError'].includes(error?.name);
@@ -67,9 +69,19 @@ export function attributeDocument(product) {
   return {
     商品编号: product.id,
     宝贝标题: product.title,
+    导购标题: product.guideTitle,
     商品属性: product.attributes.map(([name, value]) => ({名称: name, 值: value})),
-    采集状态: product.attributes.length ? '已采集' : '未识别到商品属性',
+    采集状态: product.attributes.some(([name]) => name !== '品牌') ? '已采集' : '未识别到其他商品属性',
   };
+}
+
+function listingProduct(product) {
+  const title = product.title.trim().replace(/\s+/gu, ' ');
+  const guideTitle = Array.from(titleSegments.segment(title), part => part.segment)
+    .slice(0, 30).join('').trimEnd();
+  const attributes = [['品牌', '无品牌'],
+    ...product.attributes.filter(([name]) => !brandName.test(name.trim()))];
+  return {...product, guideTitle, attributes};
 }
 
 async function getProductDir(root, product) {
@@ -164,7 +176,9 @@ function merge(old, product) {
     result[field] = [...urls.values()];
   }
   if (!product.skus.length && Array.isArray(old.skus)) result.skus = old.skus;
-  if (!product.attributes.length && Array.isArray(old.attributes)) result.attributes = old.attributes;
+  if (Array.isArray(old.attributes) && !product.attributes.some(([name]) => !brandName.test(name.trim()))) {
+    result.attributes = old.attributes;
+  }
   return result;
 }
 
@@ -187,7 +201,7 @@ export async function saveBundle(root, product, template, category, onProgress) 
       if (!(error instanceof SyntaxError)) throw error;
       throw new Error('已有「商品资料.json」无法解析。请先将该文件另存到其他目录，再重试。');
     }
-    const merged = merge(old ?? {}, product);
+    const merged = listingProduct(merge(old ?? {}, product));
     const original = new Map();
     for (const record of Array.isArray(old?.files) ? old.files : []) {
       if (record?.file && record.file === safeName(record.file, 120) &&
@@ -211,7 +225,7 @@ export async function saveBundle(root, product, template, category, onProgress) 
       const issues = [...pendingIssues];
       for (const group of groups) if (!counts[group]) issues.push('待补：' + group);
       if (!merged.skus.length) issues.push('待补：SKU');
-      if (!merged.attributes.length) issues.push('待补：商品属性。页面如有「参数」入口，可展开后再次采集。');
+      if (merged.attributes.length === 1) issues.push('待补：其他商品属性。页面如有「参数」入口，可展开后再次采集。');
       if (errors) issues.push(errors + ' 个素材写入失败，详见 files。重新采集可重试。');
       if (existingWorkbook) issues.push('保留已有 Excel。如本次采到新的 SKU，请以商品 JSON 核对。');
       const report = {...merged, category, files, listing: {folder: folder.name, counts, reused,
