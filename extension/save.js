@@ -75,10 +75,22 @@ export function attributeDocument(product) {
   };
 }
 
+export function makeGuideTitle(title) {
+  const clean = title.trim().replace(/\s+/gu, ' ');
+  let guideTitle = '';
+  let width = 0;
+  for (const {segment} of titleSegments.segment(clean)) {
+    let segmentWidth = 0;
+    for (const character of segment) segmentWidth += character.codePointAt(0) <= 0x7f ? 1 : 2;
+    if (width + segmentWidth > 30) break;
+    guideTitle += segment;
+    width += segmentWidth;
+  }
+  return guideTitle.trimEnd();
+}
+
 function listingProduct(product) {
-  const title = product.title.trim().replace(/\s+/gu, ' ');
-  const guideTitle = Array.from(titleSegments.segment(title), part => part.segment)
-    .slice(0, 30).join('').trimEnd();
+  const guideTitle = makeGuideTitle(product.title);
   const attributes = [['品牌', '无品牌'],
     ...product.attributes.filter(([name]) => !brandName.test(name.trim()))];
   return {...product, guideTitle, attributes};

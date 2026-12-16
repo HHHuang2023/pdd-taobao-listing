@@ -5,7 +5,7 @@ import { normalizeProduct } from '../extension/product.js';
 import { readLiveState, readPage } from '../extension/page.js';
 import { scarfTemplate, workbook } from '../extension/excel.js';
 import { readZip } from '../extension/zip.js';
-import { attributeDocument, safeName, saveBundle } from '../extension/save.js';
+import { attributeDocument, makeGuideTitle, safeName, saveBundle } from '../extension/save.js';
 
 const url = 'https://mobile.yangkeduo.com/goods2.html?goods_id=999999999999';
 const link = productLink(url);
@@ -194,8 +194,16 @@ class MemoryDirectory {
   }
 }
 
+test('guide titles use a 30-character budget with two characters per Han character', () => {
+  assert.equal(makeGuideTitle('披肩'.repeat(10)), '披肩'.repeat(7) + '披');
+  assert.equal(makeGuideTitle('AB123'.repeat(8)), 'AB123'.repeat(6));
+  assert.equal(makeGuideTitle(' ＡB   秋冬 '), 'ＡB 秋冬');
+  assert.equal(makeGuideTitle('A'.repeat(29) + '秋冬'), 'A'.repeat(29));
+  assert.equal(makeGuideTitle('A'.repeat(28) + '🧣️冬'), 'A'.repeat(28));
+});
+
 test('save writes the folder and workbook, then retries only failed downloads', async () => {
-  const expectedGuide = '披肩'.repeat(14) + '🧣秋';
+  const expectedGuide = '披肩'.repeat(7) + 'A1';
   const product = {
     ...normalizeProduct(page, link, 'current-tab'),
     title: expectedGuide + '冬季款',
