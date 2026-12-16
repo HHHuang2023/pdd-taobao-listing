@@ -12,6 +12,8 @@ const aliases = {
   main: ['topGallery', 'top_gallery', 'banner', 'gallery', 'goodsGallery', 'goods_gallery', 'goodsImageList', 'image'],
   detail: ['detailGallery', 'detail_gallery', 'goodsDetails', 'descImages', 'detailImages', 'detail_images'],
   sku: ['skus', 'sku', 'goodsSkus', 'goods_skus', 'skuList', 'sku_list'],
+  attributes: ['goodsProperty', 'goods_property', 'goodsPropertyList', 'goods_property_list',
+    'goodsProperties', 'goods_properties', 'properties', 'attributes', 'property', 'additionalProperty'],
 };
 
 function readJson(source) {
@@ -99,15 +101,34 @@ function assets(items, base, video = false) {
 
 function pairs(input) {
   if (input && !Array.isArray(input) && typeof input === 'object') {
-    if (value(input, 'name', 'key', 'spec_key', 'specKey')) return pairs([input]);
-    return Object.entries(input).map(([key, item]) => [key, str(item)]).filter(([, item]) => item);
+    if (value(input, 'name', 'key', 'spec_key', 'specKey', 'propertyName', 'property_name')) return pairs([input]);
+    return Object.entries(input).map(([key, item]) => [key, list(item).map(str).filter(Boolean).join('、')])
+      .filter(([, item]) => item);
   }
   return list(input).map(item => {
     if (Array.isArray(item)) return item.slice(0, 2).map(str);
-    const key = str(value(item, 'name', 'key', 'pname', 'propName', 'spec_key', 'specKey', 'group_name'));
-    const itemValue = value(item, 'values', 'value', 'vname', 'propValue', 'spec_value', 'specValue', 'spec_name');
-    return [key, list(itemValue).map(str).filter(Boolean).join('、')];
+    const key = str(value(item, 'name', 'key', 'pname', 'propName', 'propertyName', 'property_name',
+      'spec_key', 'specKey', 'group_name'));
+    const itemValue = value(item, 'values', 'value', 'vname', 'propValue', 'propertyValue',
+      'property_value', 'spec_value', 'specValue', 'spec_name');
+    return [key, list(itemValue).map(entry => str(value(entry, 'text', 'value', 'name') ?? entry))
+      .filter(Boolean).join('、')];
   }).filter(([name, item]) => name && item);
+}
+
+function productAttributes(states, page) {
+  const attributes = new Map();
+  function add(items) {
+    for (const [name, value] of pairs(items)) {
+      if (!attributes.has(name)) attributes.set(name, value);
+    }
+  }
+  for (const {node, parent} of states) {
+    for (const key of aliases.attributes) add(node[key]);
+    for (const key of aliases.attributes) add(parent?.[key]);
+  }
+  add(page.attributes);
+  return [...attributes.entries()];
 }
 
 function normalizeSkus(input, base) {
@@ -172,7 +193,7 @@ export function normalizeProduct(page, link, method) {
     [...list(value(node, ...aliases.sku)), ...list(value(parent, ...aliases.sku))]);
   const skus = normalizeSkus(skuCandidates, link.canonical);
   const description = str(value(best, 'goodsDesc', 'goods_desc', 'description', 'desc')) || str(page.description);
-  const attributes = pairs(value(best, 'goodsPropertyList', 'goods_property_list', 'properties', 'attributes', 'goodsProperties', 'property'));
+  const attributes = productAttributes(states, page);
   if (!best && !mainImages.length && !detailImages.length && !videos.length && !description) {
     throw new Error('页面只显示了标题，暂无可导出的商品资料。请等待加载完成后再试。');
   }
@@ -189,7 +210,7 @@ export function normalizeProduct(page, link, method) {
     issues: [],
   };
   for (const [name, entries] of Object.entries({
-    '主图': mainImages, '详情图': detailImages, '视频': videos, 'SKU': skus,
+    '主图': mainImages, '详情图': detailImages, '视频': videos, 'SKU': skus, '商品属性': attributes,
     '3:4 主图': product.portraitImages, '白底图': product.whiteImages,
     '销售属性图': skus.filter(sku => sku.image), 'SKU 搜索主图': skus.filter(sku => sku.searchImage),
   })) {

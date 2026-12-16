@@ -5,7 +5,7 @@ import { normalizeProduct } from '../extension/product.js';
 import { readPage } from '../extension/page.js';
 import { scarfTemplate, workbook } from '../extension/excel.js';
 import { readZip } from '../extension/zip.js';
-import { safeName, saveBundle } from '../extension/save.js';
+import { attributeDocument, safeName, saveBundle } from '../extension/save.js';
 
 const url = 'https://mobile.yangkeduo.com/goods2.html?goods_id=999999999999';
 const link = productLink(url);
@@ -20,7 +20,7 @@ const data = {
         topGallery: [{url: cdn + 'primary.jpg'}, {url: cdn + 'primary.jpg?x=1'},
           {url: cdn + 'cover.jpg', video_url: cdn + 'clip.mp4'}],
         detailGallery: [{img_url: cdn + 'detail.jpg'}],
-        goods_property_list: [{key: '材质', values: ['混纺']}],
+        goods_property: [{key: '材质', values: ['混纺']}],
       },
       skus: [
         {sku_id: '1234567890123456789', group_price: 1050, quantity: 0,
@@ -70,6 +70,29 @@ test('inert documents expose inline scripts without a document.scripts collectio
   } finally {
     globalThis.document = previous;
   }
+});
+
+test('attributes combine product and page parameter rows without duplicating names', () => {
+  const fixture = structuredClone(data);
+  const root = fixture.store.initDataObj;
+  root.goods.goodsProperty = [{key: '适用季节', values: [{name: '秋季'}, '冬季']}];
+  root.goods_property_list = [{property_name: '风格', property_value: '简约'}];
+  const product = normalizeProduct({
+    pages: [JSON.stringify(fixture)],
+    attributes: [['材质', '混纺'], ['产地', '浙江']],
+  }, link, 'current-tab');
+  const document = attributeDocument(product);
+  assert.equal(document.商品编号, product.id);
+  assert.equal(document.采集状态, '已采集');
+  assert.deepEqual(document.商品属性, [
+    {名称: '适用季节', 值: '秋季、冬季'},
+    {名称: '材质', 值: '混纺'},
+    {名称: '风格', 值: '简约'},
+    {名称: '产地', 值: '浙江'},
+  ]);
+  assert.deepEqual(attributeDocument({...product, attributes: []}), {
+    商品编号: product.id, 宝贝标题: product.title, 商品属性: [], 采集状态: '未识别到商品属性',
+  });
 });
 
 test('Excel has a header, one row per SKU, and empty Taobao price and stock columns', async () => {
@@ -135,6 +158,9 @@ test('save writes the folder and workbook, then retries only failed downloads', 
     assert.equal(first.listing.counts['详情图'], 0);
     const saved = await dir.getDirectoryHandle(first.listing.folder);
     const spreadsheet = await saved.getFileHandle(first.listing.excel);
+    const attributes = await saved.getFileHandle(first.listing.attributes);
+    assert.equal(first.listing.attributes, '商品属性.json');
+    assert.deepEqual(JSON.parse(await attributes.data.text()).商品属性, [{名称: '材质', 值: '混纺'}]);
     spreadsheet.data = new Blob(['user edition']);
     const reportFile = await saved.getFileHandle('商品资料.json');
     const freshFile = reportFile.getFile.bind(reportFile);
@@ -164,11 +190,12 @@ test('save writes the folder and workbook, then retries only failed downloads', 
       Object.defineProperty(response, 'url', {value: target});
       return response;
     };
-    const second = await exportProduct();
+    const second = await saveBundle(dir, {...product, attributes: []}, scarfTemplate, scarfTemplate.category, () => {});
     assert.deepEqual(requested, [cdn + 'detail.jpg']);
     assert.equal(second.listing.counts['详情图'], 1);
     assert.equal(second.listing.reused, 5);
     assert.equal(await spreadsheet.data.text(), 'user edition');
+    assert.deepEqual(JSON.parse(await attributes.data.text()).商品属性, [{名称: '材质', 值: '混纺'}]);
     assert.equal(fileReads, 2);
     assert.equal(writeAttempts, 3);
     assert.equal(JSON.parse(await reportFile.data.text()).listing.counts['详情图'], 1);

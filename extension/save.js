@@ -63,6 +63,15 @@ async function writeFile(dir, name, contents) {
   }
 }
 
+export function attributeDocument(product) {
+  return {
+    商品编号: product.id,
+    宝贝标题: product.title,
+    商品属性: product.attributes.map(([name, value]) => ({名称: name, 值: value})),
+    采集状态: product.attributes.length ? '已采集' : '未识别到商品属性',
+  };
+}
+
 async function getProductDir(root, product) {
   const prefix = product.id + '_';
   const name = prefix + safeName(product.title, 44);
@@ -192,6 +201,8 @@ export async function saveBundle(root, product, template, category, onProgress) 
     const excelName = '发品模版-' + safeName(template.name, 30) + '.xlsx';
     const existingWorkbook = Boolean((await readFile(folder, excelName))?.size);
     if (!existingWorkbook) await writeFile(folder, excelName, workbook(merged, template, category));
+    const attributeName = '商品属性.json';
+    await writeFile(folder, attributeName, JSON.stringify(attributeDocument(merged), null, 2));
 
     let errors = 0;
     let reused = 0;
@@ -200,9 +211,11 @@ export async function saveBundle(root, product, template, category, onProgress) 
       const issues = [...pendingIssues];
       for (const group of groups) if (!counts[group]) issues.push('待补：' + group);
       if (!merged.skus.length) issues.push('待补：SKU');
+      if (!merged.attributes.length) issues.push('待补：商品属性。页面如有「参数」入口，可展开后再次采集。');
       if (errors) issues.push(errors + ' 个素材写入失败，详见 files。重新采集可重试。');
       if (existingWorkbook) issues.push('保留已有 Excel。如本次采到新的 SKU，请以商品 JSON 核对。');
-      const report = {...merged, category, files, listing: {folder: folder.name, counts, reused, excel: excelName}, issues};
+      const report = {...merged, category, files, listing: {folder: folder.name, counts, reused,
+        excel: excelName, attributes: attributeName}, issues};
       await writeFile(folder, reportName, JSON.stringify(report, null, 2));
       return report;
     }
