@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { productLink, mediaUrl } from '../extension/links.js';
+import { normalizeProduct } from '../extension/product.js';
+import { readPage } from '../extension/page.js';
+import { scarfTemplate, workbook } from '../extension/excel.js';
+import { readZip } from '../extension/zip.js';
+import { safeName, saveBundle } from '../extension/save.js';
+
+const url = 'https://mobile.yangkeduo.com/goods2.html?goods_id=999999999999';
+const link = productLink(url);
+const cdn = 'https://img.pddpic.com/goods/';
+const data = {
+  store: {
+    initDataObj: {
+      goods: {
+        goods_id: '999999999999',
+        goods_name: '两色披肩 & 秋冬款',
+        goods_desc: '成分说明',
+        topGallery: [{url: cdn + 'primary.jpg'}, {url: cdn + 'primary.jpg?x=1'},
+          {url: cdn + 'cover.jpg', video_url: cdn + 'clip.mp4'}],
+        detailGallery: [{img_url: cdn + 'detail.jpg'}],
+        goods_property_list: [{key: '材质', values: ['混纺']}],
+      },
+      skus: [
+        {sku_id: '1234567890123456789', group_price: 1050, quantity: 0,
+          specs: [{spec_key: '颜色', spec_value: '米白'}], thumb_url: cdn + 'cream.jpg'},
+        {sku_id: '1234567890123456788', group_price: 2050, quantity: 9,
+          specs: [{spec_key: '颜色', spec_value: '黑色'}], thumb_url: cdn + 'black.jpg'},
+      ],
+    },
+  },
+};
+const page = {pages: ['window.rawData = ' + JSON.stringify(data) + '; window.other = true;']};
+
+test('share links retain fetch parameters and produce a clean export URL', () => {
+  const input = '【分享】[' + url + '\\&private_share=demo]';
+  assert.equal(productLink(input).canonical, url);
+  assert.equal(productLink(input).url.searchParams.get('private_share'), 'demo');
+  assert.equal(productLink('https://p.pinduoduo.com/A87yxv').id, '');
+  assert.throws(() => productLink('https://mobile.yangkeduo.com.evil.invalid/goods2.html?goods_id=999999999999'));
+  assert.equal(mediaUrl('https://evil.invalid/goods.jpg', url), '');
+  assert.equal(safeName('CON'), '_CON');
+  assert.equal(safeName('披肩:/'), '披肩');
+});
+
+test('product state separates photos, videos, details and SKU data', () => {
+  const product = normalizeProduct(page, link, 'current-tab');
+  assert.deepEqual(product.mainImages, [cdn + 'primary.jpg', cdn + 'cover.jpg']);
+  assert.deepEqual(product.detailImages, [cdn + 'detail.jpg']);
+  assert.deepEqual(product.videos, [cdn + 'clip.mp4']);
+  assert.deepEqual(product.attributes, [['材质', '混纺']]);
+  assert.equal(product.skus.length, 2);
+  assert.equal(product.skus[0].id, '1234567890123456789');
+  assert.equal(product.skus[0].stock, '0');
+  assert.equal(product.skus[1].properties['颜色'], '黑色');
+  assert.throws(() => normalizeProduct({pages: ['window.rawData = {"initDataObj":{"needLogin":true}};'],
+    pageTitle: '拼多多'}, link, 'background'), /要求登录/);
+});
+
+test('inert documents expose inline scripts without a document.scripts collection', () => {
+  const fragment = {querySelector: () => null, querySelectorAll: selector =>
+    selector.startsWith('script') ? [{textContent: page.pages[0]}] : []};
+  const previous = globalThis.document;
+  globalThis.document = {};
+  try {
+    const captured = readPage(fragment);
+    assert.equal(captured.pages.length, 1);
+    assert.equal(normalizeProduct(captured, link, 'background').title, data.store.initDataObj.goods.goods_name);
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
+test('Excel has a header, one row per SKU, and empty Taobao price and stock columns', async () => {
+  const product = normalizeProduct(page, link, 'current-tab');
+  const files = await readZip(workbook(product, scarfTemplate, scarfTemplate.category));
+  assert.equal(files.size, 6);
+  const sheet = await files.get('xl/worksheets/sheet1.xml')();
+  assert.match(sheet, /A1:L3/);
+  assert.match(sheet, /两色披肩 &amp; 秋冬款/);
+  assert.match(sheet, /r="H2"[^>]*><is><t [^>]*>米白</);
+  assert.match(sheet, /r="H3"[^>]*><is><t [^>]*>黑色</);
+  for (const cell of ['G2', 'I2', 'J2', 'G3', 'I3', 'J3']) assert.doesNotMatch(sheet, new RegExp('r="' + cell + '"'));
+});
+
+class MemoryFile {
+  data = new Blob();
+  async getFile() { return this.data; }
+  async createWritable() {
+    const chunks = [];
+    return new WritableStream({
+      write: chunk => { chunks.push(chunk); },
+      close: () => { this.data = new Blob(chunks); },
+    });
+  }
+}
+
+class MemoryDirectory {
+  constructor(name) { this.name = name; }
+  items = new Map();
+  get kind() { return 'directory'; }
+  async *values() { yield* this.items.values(); }
+  async getDirectoryHandle(name, {create = false} = {}) {
+    return this.handle(name, create, MemoryDirectory);
+  }
+  async getFileHandle(name, {create = false} = {}) { return this.handle(name, create, MemoryFile); }
+  handle(name, create, Type) {
+    if (!this.items.has(name) && create) this.items.set(name, new Type(name));
+    if (!this.items.has(name)) throw new DOMException('Missing', 'NotFoundError');
+    return this.items.get(name);
+  }
+}
+
+test('save writes the folder and workbook, then retries only failed downloads', async () => {
+  const product = normalizeProduct(page, link, 'current-tab');
+  const dir = new MemoryDirectory('Export');
+  const requested = [];
+  const originalFetch = globalThis.fetch;
+  const locks = globalThis.navigator.locks;
+  Object.defineProperty(globalThis.navigator, 'locks', {value: {request: async (_, fn) => fn()}, configurable: true});
+  globalThis.fetch = async target => {
+    requested.push(target);
+    const failure = target.endsWith('detail.jpg') && requested.filter(url => url === target).length === 1;
+    const type = target.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg';
+    const response = new Response('test-data', {status: failure ? 503 : 200, headers: {'content-type': type}});
+    Object.defineProperty(response, 'url', {value: target});
+    return response;
+  };
+  try {
+    const exportProduct = () => saveBundle(dir, product, scarfTemplate, scarfTemplate.category, () => {});
+    const first = await exportProduct();
+    assert.equal(first.listing.counts['主图'], 2);
+    assert.equal(first.listing.counts['视频'], 1);
+    assert.equal(first.listing.counts['详情图'], 0);
+    const saved = await dir.getDirectoryHandle(first.listing.folder);
+    const spreadsheet = await saved.getFileHandle(first.listing.excel);
+    spreadsheet.data = new Blob(['user edition']);
+    const reportFile = await saved.getFileHandle('商品资料.json');
+    const freshFile = reportFile.getFile.bind(reportFile);
+    let fileReads = 0;
+    reportFile.getFile = async () => {
+      const snapshot = await freshFile();
+      if (++fileReads === 1) {
+        return {size: snapshot.size, text: async () => {
+          throw new DOMException('Stale file snapshot', 'InvalidStateError');
+        }};
+      }
+      return snapshot;
+    };
+    const openWriter = reportFile.createWritable.bind(reportFile);
+    let writeAttempts = 0;
+    reportFile.createWritable = async () => {
+      if (++writeAttempts === 1) throw new DOMException('Busy file', 'InvalidStateError');
+      return openWriter();
+    };
+    requested.length = 0;
+    // Allow the detail image to succeed on the next attempt.
+    const failOnce = globalThis.fetch;
+    globalThis.fetch = async target => {
+      if (!target.endsWith('detail.jpg')) return failOnce(target);
+      requested.push(target);
+      const response = new Response('downloaded', {headers: {'content-type': 'image/jpeg'}});
+      Object.defineProperty(response, 'url', {value: target});
+      return response;
+    };
+    const second = await exportProduct();
+    assert.deepEqual(requested, [cdn + 'detail.jpg']);
+    assert.equal(second.listing.counts['详情图'], 1);
+    assert.equal(second.listing.reused, 5);
+    assert.equal(await spreadsheet.data.text(), 'user edition');
+    assert.equal(fileReads, 2);
+    assert.equal(writeAttempts, 3);
+    assert.equal(JSON.parse(await reportFile.data.text()).listing.counts['详情图'], 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Object.defineProperty(globalThis.navigator, 'locks', {value: locks, configurable: true});
+  }
+});
+

@@ -1,0 +1,40 @@
+* { box-sizing: border-box; }
+:root { color-scheme: light; font: 14px/1.55 "Segoe UI", "Microsoft YaHei", sans-serif; color: #202c3a; background: #f2f5f8; }
+body { margin: 0; min-width: 250px; }
+header { padding: 21px 18px 18px; color: #fff; background: #153849; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 21px; letter-spacing: .02em; }
+header p { color: #d4e4e9; margin-top: 4px; }
+main { padding: 12px; }
+.card { padding: 13px; background: #fff; border: 1px solid #dce4eb; border-radius: 10px; margin-bottom: 10px; }
+.heading, .setting { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.heading { margin-bottom: 10px; }
+h2, label.title { font-size: 15px; font-weight: 650; }
+.setting span { display: block; color: #52616f; overflow-wrap: anywhere; }
+.setting button { flex-shrink: 0; }
+.settings .setting + .setting { margin: 11px 0; }
+label { display: block; margin-bottom: 6px; }
+button, input, textarea { font: inherit; }
+input, textarea { width: 100%; border: 1px solid #bdc9d5; border-radius: 6px; padding: 8px; color: inherit; background: #fff; }
+textarea { resize: vertical; margin-bottom: 7px; }
+button { cursor: pointer; border: 1px solid transparent; border-radius: 6px; padding: 7px 10px; font-weight: 650; }
+button:disabled { opacity: .6; cursor: default; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid #007c85; outline-offset: 2px; }
+.primary { background: #08656d; color: white; }
+.primary:enabled:hover { background: #064f56; }
+.quiet { background: #edf4f5; color: #174954; }
+.link { padding: 2px; color: #08656d; background: transparent; }
+.wide { width: 100%; }
+.muted { color: #52616f; }
+#status[data-state="error"] { color: #a32622; }
+#status[data-state="success"] { color: #086456; }
+#status { font-weight: 600; overflow-wrap: anywhere; }
+#result { margin-top: 9px; }
+#result-path { overflow-wrap: anywhere; margin-top: 5px; }
+progress { width: 100%; margin-top: 8px; accent-color: #08656d; }
+#counts { margin: 9px 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 5px; }
+#counts li { background: #edf4f5; padding: 2px 6px; border-radius: 4px; }
+#issue-list { padding-left: 18px; margin-bottom: 0; }
+#issue-list li { overflow-wrap: anywhere; }
+summary { cursor: pointer; }
+[hidden] { display: none !important; }

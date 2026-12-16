@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>拼多多淘宝上架助手</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header>
+    <h1>淘宝上架助手</h1>
+    <p>拼多多商品素材与发品表</p>
+  </header>
+  <main>
+    <form id="collector">
+      <section aria-label="保存设置" class="card settings">
+        <div class="setting">
+          <div><strong>保存位置</strong><span id="folder">尚未选择</span></div>
+          <button id="pick" type="button" class="quiet">选择文件夹</button>
+        </div>
+        <div class="setting">
+          <div><strong>发品模板</strong><span id="template-name">披肩 · 内置模板</span></div>
+          <button id="choose-template" type="button" class="quiet">更换</button>
+          <input id="template-file" type="file" accept=".xlsx" hidden>
+        </div>
+        <label for="category">淘宝类目</label>
+        <input id="category" type="text" placeholder="选填" spellcheck="false">
+        <button id="reset-template" type="button" class="link" hidden>恢复披肩模板</button>
+      </section>
+      <section aria-label="当前商品" class="card">
+        <div class="heading">
+          <h2>当前商品页</h2>
+          <button id="read-link" type="button" class="link">获取当前链接</button>
+        </div>
+        <button id="current" type="button" class="primary wide">采集当前商品页</button>
+      </section>
+      <section aria-label="链接采集" class="card">
+        <label for="share" class="title">商品分享链接</label>
+        <textarea id="share" rows="3" placeholder="粘贴拼多多链接或分享文字" spellcheck="false" required></textarea>
+        <button id="pasted" type="submit" class="primary wide">采集链接并保存</button>
+      </section>
+    </form>
+    <section id="feedback" class="card" aria-label="采集结果" hidden>
+      <p id="status" role="status" aria-live="polite"></p>
+      <progress id="progress" hidden></progress>
+      <div id="result" hidden>
+        <strong id="result-title"></strong>
+        <p id="result-path" class="muted"></p>
+        <ul id="counts" aria-label="已保存素材"></ul>
+        <details id="issues">
+          <summary>采集记录</summary>
+          <ul id="issue-list"></ul>
+        </details>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>
