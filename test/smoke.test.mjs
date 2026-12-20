@@ -229,6 +229,7 @@ test('save writes the folder and workbook, then retries only failed downloads', 
   try {
     const exportProduct = () => saveBundle(dir, product, scarfTemplate, scarfTemplate.category, () => {});
     const first = await exportProduct();
+    assert.match(first.listing.folderToken, /^[a-f0-9-]{36}$/);
     assert.notEqual(first.listing.folder, stale.name);
     assert.equal(JSON.parse(await staleReport.data.text()).mainImages[0], shareLogo);
     assert.equal(first.listing.counts['主图'], 2);
@@ -278,6 +279,7 @@ test('save writes the folder and workbook, then retries only failed downloads', 
     };
     const second = await saveBundle(dir, {...product, attributes: [['品牌', '来源品牌']]},
       scarfTemplate, scarfTemplate.category, () => {});
+    assert.equal(second.listing.folderToken, first.listing.folderToken);
     assert.deepEqual(requested, [cdn + 'detail.jpg']);
     assert.equal(second.listing.counts['详情图'], 1);
     assert.equal(second.listing.reused, 5);

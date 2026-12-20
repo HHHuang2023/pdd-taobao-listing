@@ -215,6 +215,10 @@ export async function saveBundle(root, product, template, category, onProgress) 
       throw new Error('已有「商品资料.json」无法解析。请先将该文件另存到其他目录，再重试。');
     }
     const merged = listingProduct(merge(old ?? {}, product));
+    const previousToken = old.listing?.folderToken;
+    const folderToken = old.id === product.id && old.listing?.folder === folder.name &&
+      typeof previousToken === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(previousToken) ?
+      previousToken : crypto.randomUUID();
     const original = new Map();
     for (const record of Array.isArray(old?.files) ? old.files : []) {
       if (record?.file && record.file === safeName(record.file, 120) &&
@@ -242,7 +246,7 @@ export async function saveBundle(root, product, template, category, onProgress) 
       if (errors) issues.push(errors + ' 个素材写入失败，详见 files。重新采集可重试。');
       if (existingWorkbook) issues.push('保留已有 Excel。如本次采到新的 SKU，请以商品 JSON 核对。');
       const report = {...merged, category, files, listing: {folder: folder.name, counts, reused,
-        excel: excelName, attributes: attributeName}, issues};
+        excel: excelName, attributes: attributeName, folderToken}, issues};
       await writeFile(folder, reportName, JSON.stringify(report, null, 2));
       return report;
     }

@@ -7,6 +7,7 @@ const $ = id => document.getElementById(id);
 let directory;
 let template = scarfTemplate;
 let busy = true;
+let savedListing;
 
 function status(message, state = '') {
   $('feedback').hidden = false;
@@ -55,6 +56,8 @@ async function pickFolder() {
 
 function showReport(report) {
   const {issues, title, listing, files} = report;
+  savedListing = listing;
+  $('open-folder-status').textContent = '';
   const failures = files.filter(file => file.error);
   const missingMain = !listing.counts['主图'];
   const message = failures.length ? '已保存资料包，' + failures.length + ' 个素材待重试。' :
@@ -76,6 +79,34 @@ function showReport(report) {
   $('issues').hidden = !issues.length && !errors.length;
   $('issues').open = Boolean(failures.length || missingMain);
   $('result').hidden = false;
+}
+
+async function openProductFolder() {
+  if (busy || !savedListing) return;
+  const button = $('open-folder');
+  const feedback = $('open-folder-status');
+  const {folder, folderToken} = savedListing;
+  enable(false);
+  button.disabled = true;
+  feedback.textContent = '';
+  try {
+    if (!await chrome.permissions.request({permissions: ['nativeMessaging']})) {
+      feedback.textContent = '允许连接本地组件后即可打开文件夹。';
+      return;
+    }
+    const reply = await chrome.runtime.sendNativeMessage('com.pddtaobaolisting.folder', {folder, token: folderToken});
+    feedback.textContent = ({
+      opened: '已打开商品文件夹。',
+      cancelled: '已取消选择保存位置。',
+      not_found: '选中的位置找不到这次导出的商品。请重新选择商品文件夹的上一级。',
+      invalid: '商品目录信息无效，请重新采集。',
+    })[reply?.status] ?? 'Windows 无法打开这个商品文件夹，请确认目录可访问。';
+  } catch {
+    feedback.textContent = '无法连接本地组件，请运行本版本附带的文件夹组件安装脚本后重试。';
+  } finally {
+    button.disabled = false;
+    enable(true);
+  }
 }
 
 async function run(collect) {
@@ -119,6 +150,7 @@ async function run(collect) {
 }
 
 $('pick').addEventListener('click', pickFolder);
+$('open-folder').addEventListener('click', openProductFolder);
 $('choose-template').addEventListener('click', () => $('template-file').click());
 $('template-file').addEventListener('change', async event => {
   const [file] = event.target.files;
