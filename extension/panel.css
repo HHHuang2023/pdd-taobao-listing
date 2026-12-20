@@ -31,7 +31,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 #status { font-weight: 600; overflow-wrap: anywhere; }
 #result { margin-top: 9px; }
 #result-path { overflow-wrap: anywhere; margin-top: 5px; }
-#open-folder { margin-top: 7px; }
+#open-folder, #browse-folder { margin-top: 7px; }
 #open-folder-status:not(:empty) { margin-top: 5px; }
 progress { width: 100%; margin-top: 8px; accent-color: #08656d; }
 #counts { margin: 9px 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 5px; }

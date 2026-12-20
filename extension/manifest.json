@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "拼多多淘宝上架助手",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnUrSY7yQ5lFsRjYzxFGpOl27/eNPsARTCLki5PBwDZmQDb0USmewJ2gQgZb+gFTqv6fzRIsnWvohht/O5RYNIZmJwfxKDgdAm5Ncl20yfqigPNsuSAM6n9nhS8Op4s8moaCcMFnCkjdYml3s7X2JUgTVWU5EY6I//7yGa25S4bjqRDwIxNADKdJt8U/wBVH0b69AVR1CvhOM6Rcbf+ry+p2sU900Sp/Gl90HVcnevjuzb86TIgt2xLmZ5ZrHcx4K8gzx8yMnu69kvlfn6+8YvW6oslAcI8XNqBE2QfyYfCsuTRLyIfrnN2k1/K8eNPtMNbWlIWIgjTPr9/28PxMU/wIDAQAB",
   "description": "采集拼多多商品素材，导出淘宝上架资料和 Excel。",
   "minimum_chrome_version": "120",

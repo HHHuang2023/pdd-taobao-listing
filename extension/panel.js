@@ -8,6 +8,9 @@ let directory;
 let template = scarfTemplate;
 let busy = true;
 let savedListing;
+let savedFolderHandle;
+let nativeMessagingGranted = false;
+const nativePermission = {permissions: ['nativeMessaging']};
 
 function status(message, state = '') {
   $('feedback').hidden = false;
@@ -57,6 +60,7 @@ async function pickFolder() {
 function showReport(report) {
   const {issues, title, listing, files} = report;
   savedListing = listing;
+  $('browse-folder').hidden = true;
   $('open-folder-status').textContent = '';
   const failures = files.filter(file => file.error);
   const missingMain = !listing.counts['主图'];
@@ -88,24 +92,38 @@ async function openProductFolder() {
   const {folder, folderToken} = savedListing;
   enable(false);
   button.disabled = true;
-  feedback.textContent = '';
+  feedback.textContent = '正在打开商品文件夹…';
   try {
-    if (!await chrome.permissions.request({permissions: ['nativeMessaging']})) {
+    if (!nativeMessagingGranted) nativeMessagingGranted = await chrome.permissions.request(nativePermission);
+    if (!nativeMessagingGranted) {
       feedback.textContent = '允许连接本地组件后即可打开文件夹。';
+      $('browse-folder').hidden = !savedFolderHandle;
       return;
     }
-    const reply = await chrome.runtime.sendNativeMessage('com.pddtaobaolisting.folder', {folder, token: folderToken});
+    const reply = await chrome.runtime.sendMessage({type: 'open-product-folder', folder, token: folderToken});
+    if (reply?.status === 'connection_error') throw new Error(reply.detail);
+    $('browse-folder').hidden = !savedFolderHandle || reply?.status === 'opened';
     feedback.textContent = ({
       opened: '已打开商品文件夹。',
       cancelled: '已取消选择保存位置。',
       not_found: '选中的位置找不到这次导出的商品。请重新选择商品文件夹的上一级。',
       invalid: '商品目录信息无效，请重新采集。',
     })[reply?.status] ?? 'Windows 无法打开这个商品文件夹，请确认目录可访问。';
-  } catch {
-    feedback.textContent = '无法连接本地组件，请运行本版本附带的文件夹组件安装脚本后重试。';
+  } catch (error) {
+    feedback.textContent = '打开失败。' + (error.message || '无法连接本地组件。');
+    $('browse-folder').hidden = !savedFolderHandle;
   } finally {
     button.disabled = false;
     enable(true);
+  }
+}
+
+async function browseProductFolder() {
+  if (busy || !savedFolderHandle) return;
+  try {
+    await window.showDirectoryPicker({startIn: savedFolderHandle, mode: 'read'});
+  } catch (error) {
+    if (error.name !== 'AbortError') $('open-folder-status').textContent = '无法显示商品目录。' + error.message;
   }
 }
 
@@ -133,6 +151,7 @@ async function run(collect) {
       $('progress').value = done;
       status(group ? '正在保存' + group + ' · ' + done + '/' + total : '正在写入采集记录…');
     });
+    savedFolderHandle = await directory.getDirectoryHandle(report.listing.folder).catch(() => null);
     showReport(report);
   } catch (error) {
     if (isFileStateError(error)) {
@@ -151,6 +170,11 @@ async function run(collect) {
 
 $('pick').addEventListener('click', pickFolder);
 $('open-folder').addEventListener('click', openProductFolder);
+$('browse-folder').addEventListener('click', browseProductFolder);
+chrome.permissions.contains(nativePermission).then(granted => { nativeMessagingGranted = granted; }).catch(() => {});
+chrome.permissions.onRemoved.addListener(removed => {
+  if (removed.permissions?.includes('nativeMessaging')) nativeMessagingGranted = false;
+});
 $('choose-template').addEventListener('click', () => $('template-file').click());
 $('template-file').addEventListener('change', async event => {
   const [file] = event.target.files;
